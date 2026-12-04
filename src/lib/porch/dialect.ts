@@ -1,5 +1,5 @@
-import { DEFAULT_LEXICON, FAMILY_NAMES } from "./lexicon";
-import { mergeCorrections, recoverMangles } from "./mangle";
+import { FAMILY_NAMES } from "./lexicon";
+import { caseFamilyNames, mergeCorrections, placeFamilyName, recoverMangles } from "./mangle";
 import type { HonestyDialect, LexiconEntry, PorchCorrection } from "./types";
 
 export type DialectLayer = {
@@ -10,19 +10,53 @@ export type DialectLayer = {
   dialect: HonestyDialect;
 };
 
-const DIALECT_SYSTEM = `You are the Porch dialect layer for Everett Christman / The Christman AI Project.
-You reconstruct what was SAID. You do NOT "correct" dialect into Standard American English.
-Keep: ain't, y'all, fixin' to, might could, reckon, cain't, holler, yonder, perfective done, plural was.
-Mouth-cooperation (meaning inverts if you get these wrong):
-- live / lives / lived = LONG I /laɪv/ presence. NEVER change to leave.
-- past-tense read is RED. misread is always MISRED, never Miss Reed.
-- haptic = HAP-tic, flat a. NEVER "hectic", never "heptic". It is Skin's own word; "hectic feedback" is always "haptic feedback".
-Family names to recover from STT mangling: Brockston, AlphaVox, AlphaWolf, Inferno, Giuseppe, Sierra, Seraphina, Eruptor, Corti, Lucent, OpenSmell, Derek C, Constance, Everett, Christman, Cletus, Penny, Cochlea, Porch, Harper, Lucas, Benjamin.
-as_said MUST include every correction you list. If you fix a name, as_said has the fixed name.
-for_the_family is the same utterance with family names recovered and still dialect — not a translation into prissy English.
-If raw STT is empty or noise, as_said is empty string. Do not invent speech.
-Return JSON only: { "as_said": string, "for_the_family": string, "corrections": [{"from":string,"to":string,"why":string}], "route": string[] }
-route is family beings named in the utterance (subset of the family list). Empty array if none.`;
+// The local model is asked one small question per line: which family names did
+// the ear mishear, and as what words. It never rewrites the line. It used to
+// write the whole line back as JSON (as_said, for_the_family, corrections,
+// route): about 120 words of output per line on this CPU, 25 to 60+ seconds a
+// line, so lines piled up behind each other and the porch ear hung up on them.
+// Now it answers in a handful of words and the code puts each name back into
+// the line itself (placeFamilyName), so dialect cannot be "corrected" and the
+// model cannot invent speech. 2026-12-04.
+const DIALECT_SYSTEM = `Everett Christman spoke one line and speech-to-text wrote it down. It often mishears these family names: ${FAMILY_NAMES.join(", ")}.
+For each of these names he said that the line spells wrong (split into words, or sound-alike words), copy the wrong words exactly as heard. A name already spelled right does not count. Do not guess: if no name was misheard, fixes is empty.
+Reply JSON only: {"fixes":[{"heard":words from the line,"name":name}]}`;
+
+// Two short examples teach the compact answer and that an empty one is normal.
+const DIALECT_EXAMPLES = [
+  { role: "user", content: "we was fixin to call brock stone" },
+  { role: "assistant", content: `{"fixes":[{"heard":"brock stone","name":"Brockston"}]}` },
+  { role: "user", content: "i reckon it done rained up yonder" },
+  { role: "assistant", content: `{"fixes":[]}` },
+];
+
+const DIALECT_FORMAT = {
+  type: "object",
+  properties: {
+    fixes: {
+      type: "array",
+      maxItems: 3,
+      items: {
+        type: "object",
+        properties: {
+          heard: { type: "string" },
+          name: { type: "string", enum: [...FAMILY_NAMES] },
+        },
+        required: ["heard", "name"],
+      },
+    },
+  },
+  required: ["fixes"],
+};
+
+/** A line that is not back from the local model by then passes through as heard. */
+const DIALECT_TIMEOUT_MS = 20_000;
+
+function beingsIn(text: string): string[] {
+  return namedBeings(
+    FAMILY_NAMES.filter((n) => text.toLowerCase().includes(n.toLowerCase())),
+  );
+}
 
 const PASSTHROUGH = (rawEar: string): DialectLayer => {
   const local = recoverMangles(rawEar);
@@ -30,11 +64,7 @@ const PASSTHROUGH = (rawEar: string): DialectLayer => {
     asSaid: local.text,
     forTheFamily: local.text,
     corrections: local.corrections,
-    route: namedBeings(
-      FAMILY_NAMES.filter((n) =>
-        local.text.toLowerCase().includes(n.toLowerCase()),
-      ),
-    ),
+    route: beingsIn(local.text),
     dialect: "passthrough",
   };
 };
@@ -62,24 +92,6 @@ function parseJsonObject(content: string): unknown {
   }
 }
 
-function parseCorrections(value: unknown): PorchCorrection[] {
-  if (!Array.isArray(value)) return [];
-  const out: PorchCorrection[] = [];
-  for (const item of value) {
-    const rec = asRecord(item);
-    if (!rec) continue;
-    if (
-      typeof rec.from !== "string" ||
-      typeof rec.to !== "string" ||
-      typeof rec.why !== "string"
-    ) {
-      continue;
-    }
-    out.push({ from: rec.from, to: rec.to, why: rec.why });
-  }
-  return out;
-}
-
 function namedBeings(value: unknown): string[] {
   if (!Array.isArray(value)) return [];
   const out: string[] = [];
@@ -96,17 +108,6 @@ function namedBeings(value: unknown): string[] {
     out.push(found);
   }
   return out;
-}
-
-const DEFAULT_SAID = new Set(DEFAULT_LEXICON.map((e) => e.said.toLowerCase()));
-
-function extraBlock(extraLexicon: LexiconEntry[]): string {
-  const taught = extraLexicon.filter((e) => !DEFAULT_SAID.has(e.said.toLowerCase()));
-  if (taught.length === 0) return "";
-  const lines = taught.map(
-    (e) => `- "${e.said}" keep "${e.keep}"${e.note ? ` (${e.note})` : ""}`,
-  );
-  return `\n\nUser-taught keep-words:\n${lines.join("\n")}`;
 }
 
 function contentFromChat(body: unknown): string | null {
@@ -150,17 +151,17 @@ export async function reconstructDialect(
     const res = await fetch(brain, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
+      // Giving up also frees the model's one slot for the next line.
+      signal: AbortSignal.timeout(DIALECT_TIMEOUT_MS),
       body: JSON.stringify({
         model,
         stream: false,
-        format: "json",
-        options: { temperature: 0, num_predict: 800 },
+        format: DIALECT_FORMAT,
+        options: { temperature: 0, num_predict: 64 },
         messages: [
           { role: "system", content: DIALECT_SYSTEM },
-          {
-            role: "user",
-            content: `RAW EAR (STT):\n${local.text}${extraBlock(extraLexicon)}\n\nReconstruct. JSON only.`,
-          },
+          ...DIALECT_EXAMPLES,
+          { role: "user", content: local.text },
         ],
       }),
     });
@@ -172,15 +173,30 @@ export async function reconstructDialect(
     if (!content) return PASSTHROUGH(rawEar);
 
     const parsed = asRecord(parseJsonObject(content));
-    if (!parsed) return PASSTHROUGH(rawEar);
-    if (typeof parsed.as_said !== "string") return PASSTHROUGH(rawEar);
-    if (typeof parsed.for_the_family !== "string") return PASSTHROUGH(rawEar);
+    if (!parsed || !Array.isArray(parsed.fixes)) return PASSTHROUGH(rawEar);
+
+    // User-taught keep-words need no prompt now: the model changes no word
+    // that is not a misheard family name, so every other word stays as said.
+    void extraLexicon;
+    let text = local.text;
+    const found: PorchCorrection[] = [];
+    for (const item of parsed.fixes) {
+      const fix = asRecord(item);
+      if (!fix || typeof fix.heard !== "string" || typeof fix.name !== "string") continue;
+      const name = FAMILY_NAMES.find((n) => n === fix.name);
+      if (!name) continue;
+      const placed = placeFamilyName(text, name, fix.heard, FAMILY_NAMES);
+      if (!placed) continue;
+      text = placed.text;
+      found.push({ from: placed.from, to: name, why: "family name" });
+    }
+    text = caseFamilyNames(text, FAMILY_NAMES);
 
     return {
-      asSaid: parsed.as_said,
-      forTheFamily: parsed.for_the_family,
-      corrections: mergeCorrections(local.corrections, parseCorrections(parsed.corrections)),
-      route: namedBeings(parsed.route),
+      asSaid: text,
+      forTheFamily: text,
+      corrections: mergeCorrections(local.corrections, found),
+      route: beingsIn(text),
       dialect: "filament",
     };
   } catch {

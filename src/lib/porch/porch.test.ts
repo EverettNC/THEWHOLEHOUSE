@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { recoverMangles } from "./mangle.ts";
+import { caseFamilyNames, placeFamilyName, recoverMangles } from "./mangle.ts";
 import { buildKeyterms, FAMILY_NAMES } from "./lexicon.ts";
 import { PORCH_HONESTY_RULE } from "./types.ts";
 
@@ -37,6 +37,53 @@ describe("STT mangles", () => {
     const { text } = recoverMangles("They Miss Reed the whole damn thing.");
     assert.match(text, /misread/);
     assert.doesNotMatch(text, /Miss Reed/);
+  });
+});
+
+describe("placing a misheard family name", () => {
+  it("puts the name back and leaves the dialect alone", () => {
+    const placed = placeFamilyName(
+      "we was fixin to talk to brock stone, y'all",
+      "Brockston",
+      "brock stone",
+      FAMILY_NAMES,
+    );
+    assert.equal(placed?.text, "we was fixin to talk to Brockston, y'all");
+    assert.equal(placed?.from, "brock stone");
+  });
+
+  it("takes the whole two-word mishearing", () => {
+    const placed = placeFamilyName(
+      "derek see said the court eye ear was down",
+      "Derek C",
+      "derek see",
+      FAMILY_NAMES,
+    );
+    assert.equal(placed?.text, "Derek C said the court eye ear was down");
+  });
+
+  it("drops a name the line does not sound like", () => {
+    const line = "i reckon y'all ain't misread the haptic feedback notes";
+    assert.equal(placeFamilyName(line, "Anthropic", "haptic feedback notes", FAMILY_NAMES), null);
+  });
+
+  it("never swaps a right name for another", () => {
+    const line = "i done told him about AlphaWolf";
+    assert.equal(placeFamilyName(line, "AlphaVox", "AlphaWolf", FAMILY_NAMES), null);
+  });
+});
+
+describe("family names heard right", () => {
+  it("get their own spelling back and nothing else changes", () => {
+    const text = caseFamilyNames(
+      "tell giuseppe an inferno i might could get to it on the porch",
+      FAMILY_NAMES,
+    );
+    assert.equal(text, "tell Giuseppe an Inferno i might could get to it on the porch");
+  });
+
+  it("hears Derek see as Derek C", () => {
+    assert.match(recoverMangles("derek see said so").text, /^Derek C said so$/);
   });
 });
 
