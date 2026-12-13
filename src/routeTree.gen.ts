@@ -24,6 +24,7 @@ import { Route as ApiLucentLiveRouteImport } from './routes/api.lucent.live'
 import { Route as ApiLucentTapeRouteImport } from './routes/api.lucent.tape'
 import { Route as ApiPorchLiveRouteImport } from './routes/api.porch.live'
 import { Route as ApiPorchSttRouteImport } from './routes/api.porch.stt'
+import { Route as ApiSkinLiveRouteImport } from './routes/api.skin.live'
 import { Route as ApiSoundLatestRouteImport } from './routes/api.sound.latest'
 import { Route as ApiSoundTapeRouteImport } from './routes/api.sound.tape'
 
@@ -102,6 +103,11 @@ const ApiPorchSttRoute = ApiPorchSttRouteImport.update({
   path: '/api/porch/stt',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiSkinLiveRoute = ApiSkinLiveRouteImport.update({
+  id: '/api/skin/live',
+  path: '/api/skin/live',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiSoundLatestRoute = ApiSoundLatestRouteImport.update({
   id: '/api/sound/latest',
   path: '/api/sound/latest',
@@ -129,6 +135,7 @@ export interface FileRoutesByFullPath {
   '/api/lucent/tape': typeof ApiLucentTapeRoute
   '/api/porch/live': typeof ApiPorchLiveRoute
   '/api/porch/stt': typeof ApiPorchSttRoute
+  '/api/skin/live': typeof ApiSkinLiveRoute
   '/api/sound/latest': typeof ApiSoundLatestRoute
   '/api/sound/tape': typeof ApiSoundTapeRoute
 }
@@ -148,6 +155,7 @@ export interface FileRoutesByTo {
   '/api/lucent/tape': typeof ApiLucentTapeRoute
   '/api/porch/live': typeof ApiPorchLiveRoute
   '/api/porch/stt': typeof ApiPorchSttRoute
+  '/api/skin/live': typeof ApiSkinLiveRoute
   '/api/sound/latest': typeof ApiSoundLatestRoute
   '/api/sound/tape': typeof ApiSoundTapeRoute
 }
@@ -168,6 +176,7 @@ export interface FileRoutesById {
   '/api/lucent/tape': typeof ApiLucentTapeRoute
   '/api/porch/live': typeof ApiPorchLiveRoute
   '/api/porch/stt': typeof ApiPorchSttRoute
+  '/api/skin/live': typeof ApiSkinLiveRoute
   '/api/sound/latest': typeof ApiSoundLatestRoute
   '/api/sound/tape': typeof ApiSoundTapeRoute
 }
@@ -189,6 +198,7 @@ export interface FileRouteTypes {
     | '/api/lucent/tape'
     | '/api/porch/live'
     | '/api/porch/stt'
+    | '/api/skin/live'
     | '/api/sound/latest'
     | '/api/sound/tape'
   fileRoutesByTo: FileRoutesByTo
@@ -208,6 +218,7 @@ export interface FileRouteTypes {
     | '/api/lucent/tape'
     | '/api/porch/live'
     | '/api/porch/stt'
+    | '/api/skin/live'
     | '/api/sound/latest'
     | '/api/sound/tape'
   id:
@@ -227,6 +238,7 @@ export interface FileRouteTypes {
     | '/api/lucent/tape'
     | '/api/porch/live'
     | '/api/porch/stt'
+    | '/api/skin/live'
     | '/api/sound/latest'
     | '/api/sound/tape'
   fileRoutesById: FileRoutesById
@@ -247,6 +259,7 @@ export interface RootRouteChildren {
   ApiLucentTapeRoute: typeof ApiLucentTapeRoute
   ApiPorchLiveRoute: typeof ApiPorchLiveRoute
   ApiPorchSttRoute: typeof ApiPorchSttRoute
+  ApiSkinLiveRoute: typeof ApiSkinLiveRoute
   ApiSoundLatestRoute: typeof ApiSoundLatestRoute
   ApiSoundTapeRoute: typeof ApiSoundTapeRoute
 }
@@ -358,6 +371,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiPorchSttRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/skin/live': {
+      id: '/api/skin/live'
+      path: '/api/skin/live'
+      fullPath: '/api/skin/live'
+      preLoaderRoute: typeof ApiSkinLiveRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/sound/latest': {
       id: '/api/sound/latest'
       path: '/api/sound/latest'
@@ -391,6 +411,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiLucentTapeRoute: ApiLucentTapeRoute,
   ApiPorchLiveRoute: ApiPorchLiveRoute,
   ApiPorchSttRoute: ApiPorchSttRoute,
+  ApiSkinLiveRoute: ApiSkinLiveRoute,
   ApiSoundLatestRoute: ApiSoundLatestRoute,
   ApiSoundTapeRoute: ApiSoundTapeRoute,
 }

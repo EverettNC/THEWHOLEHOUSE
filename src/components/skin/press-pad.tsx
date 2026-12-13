@@ -77,6 +77,12 @@ export function PressPad({
       });
       setFrame(frame);
       broadcast(frame.contacting, frame.pressure);
+      // The house rack holds Skin's latest frame for /api/skin/live (2026-12-12).
+      void fetch("/api/skin/live", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ frame }),
+      }).catch(() => {});
     }, 400);
     return () => {
       window.clearInterval(id);

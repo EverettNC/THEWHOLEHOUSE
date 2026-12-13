@@ -6,6 +6,7 @@
 import type { CortiEar } from "@/modules/memory/house";
 import type { SoundCard } from "@/lib/sound/packet";
 import type { PorchTake } from "@/lib/porch/types";
+import type { SkinFrame } from "@/lib/skin/types";
 import { appendCanal, downsampleTape, DRAW_FRAMES, type CanalBatch, type CanalRecord } from "@/lib/sound/canal";
 
 export type CortiLive = CortiEar & { t: number; organ: "corti" };
@@ -30,6 +31,10 @@ export type LucentLive = {
 };
 
 const LUCENT_FRESH_MS = 2500;
+// The touch page posts every 400 ms; past this, the page is closed or asleep and Skin is quiet.
+const SKIN_FRESH_MS = 2500;
+
+export type SkinLive = { organ: "skin"; t: number; frame: SkinFrame };
 const LUCENT_B64_CAP = 400_000;
 
 const houseMem = globalThis as typeof globalThis & {
@@ -39,6 +44,7 @@ const houseMem = globalThis as typeof globalThis & {
   __houseCanal__?: CanalRecord | null;
   __housePorch__?: PorchLive | null;
   __houseLucent__?: LucentLive | null;
+  __houseSkin__?: SkinLive | null;
 };
 
 let corti: CortiLive | null = houseMem.__houseCorti__ ?? null;
@@ -47,6 +53,7 @@ let soundAt = houseMem.__houseSoundAt__ ?? 0;
 let canal: CanalRecord | null = houseMem.__houseCanal__ ?? null;
 let porch: PorchLive | null = houseMem.__housePorch__ ?? null;
 let lucent: LucentLive | null = houseMem.__houseLucent__ ?? null;
+let skin: SkinLive | null = houseMem.__houseSkin__ ?? null;
 
 export function setCorti(next: CortiEar): CortiLive {
   corti = {
@@ -151,4 +158,32 @@ export function getLucent(): (LucentLive & { age_ms: number }) | null {
     seeing: Boolean(lucent.seeing && lucent.b64 && age_ms < LUCENT_FRESH_MS),
     age_ms,
   };
+}
+
+function cleanSkinFrame(f: SkinFrame): SkinFrame {
+  const posture = f.posture === "sit" || f.posture === "lean" || f.posture === "fit" || f.posture === "still" ? f.posture : null;
+  return {
+    at: typeof f.at === "number" && Number.isFinite(f.at) ? f.at : Date.now(),
+    contacting: Boolean(f.contacting),
+    pressure: (typeof f.pressure === "number" && Number.isFinite(f.pressure) ? f.pressure : null),
+    pointerType: typeof f.pointerType === "string" ? f.pointerType.slice(0, 24) : null,
+    motion: Boolean(f.motion),
+    beta: (typeof f.beta === "number" && Number.isFinite(f.beta) ? f.beta : null),
+    gamma: (typeof f.gamma === "number" && Number.isFinite(f.gamma) ? f.gamma : null),
+    accel: (typeof f.accel === "number" && Number.isFinite(f.accel) ? f.accel : null),
+    posture,
+    live: Boolean(f.live),
+  };
+}
+
+export function setSkin(frame: SkinFrame): SkinLive {
+  skin = { organ: "skin", t: Date.now(), frame: cleanSkinFrame(frame) };
+  houseMem.__houseSkin__ = skin;
+  return skin;
+}
+
+export function getSkin(): (SkinLive & { age_ms: number; live: boolean }) | null {
+  if (!skin) return null;
+  const age_ms = Date.now() - skin.t;
+  return { ...skin, age_ms, live: age_ms < SKIN_FRESH_MS };
 }
